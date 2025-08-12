@@ -1,18 +1,21 @@
 defmodule RustySocket do
   @moduledoc """
-  Documentation for `RustySocket`.
+  Socket.IO client wrapper using a Rust NIF built on `rust-socketio`.
+
+  Public API delegates to `RustySocket.Session` processes.
   """
 
-  @doc """
-  Hello world.
+  alias RustySocket.Session
 
-  ## Examples
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts), do: Session.start_link(opts)
 
-      iex> RustySocket.hello()
-      :world
+  @spec connect(pid(), String.t(), keyword()) :: :ok | {:error, term()}
+  def connect(server, url, opts \\ []), do: Session.connect(server, url, opts)
 
-  """
-  def hello do
-    :world
-  end
+  @spec emit(pid(), String.t(), iodata()) :: :ok | {:error, term()}
+  def emit(server, event, payload), do: Session.emit(server, event, payload)
+
+  @spec disconnect(pid()) :: :ok | {:error, term()}
+  def disconnect(server), do: Session.disconnect(server)
 end

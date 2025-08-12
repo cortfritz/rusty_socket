@@ -1,0 +1,18 @@
+[package]
+name = "rustysocket_native"
+version = "0.1.0"
+authors = []
+edition = "2021"
+
+[lib]
+name = "rustysocket_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+rustler = { version = "0.36.2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Depend on the local submodule
+[dependencies.rust_socketio]
+path = "../rust-socketio/socketio"
