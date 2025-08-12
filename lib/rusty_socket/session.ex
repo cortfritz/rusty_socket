@@ -23,7 +23,7 @@ defmodule RustySocket.Session do
   def init(owner) when is_pid(owner) do
     case Native.new_client(owner) do
       {:ok, client_ref} ->
-        # start polling loop
+        # start polling loop (queue-based delivery)
         Process.send_after(self(), :poll, 50)
         {:ok, %__MODULE__{client_ref: client_ref, owner: owner}}
       {:error, reason} -> {:stop, reason}
@@ -39,6 +39,9 @@ defmodule RustySocket.Session do
   @spec disconnect(pid()) :: :ok | {:error, term()}
   def disconnect(server), do: GenServer.call(server, :disconnect)
 
+  @spec connected?(pid()) :: boolean()
+  def connected?(server), do: GenServer.call(server, :connected?)
+
   @doc false
   # Event messages from NIF arrive as {:rusty_socket, client_ref, event, payload_bin}
   def handle_info({:rusty_socket, client_ref, event, payload_bin}, %__MODULE__{client_ref: client_ref} = state) do
@@ -49,7 +52,7 @@ defmodule RustySocket.Session do
   @impl true
   def handle_call({:connect, url, opts}, _from, %__MODULE__{client_ref: ref} = state) do
     opts_bin = :erlang.term_to_binary(opts)
-    case Native.connect(ref, url, opts_bin) do
+    case Native.connect(ref, build_url(url, opts), :erlang.term_to_binary(%{transport: :websocket, path: Keyword.get(opts, :path)})) do
       :ok -> {:reply, :ok, state}
       {:error, reason} -> {:reply, {:error, reason}, state}
     end
@@ -72,6 +75,11 @@ defmodule RustySocket.Session do
   end
 
   @impl true
+  def handle_call(:connected?, _from, %__MODULE__{client_ref: ref} = state) do
+    {:reply, Native.connected(ref), state}
+  end
+
+  @impl true
   def handle_info(:poll, %__MODULE__{client_ref: ref} = state) do
     case Native.poll(ref) do
       {:ok, event, payload_bin} ->
@@ -80,5 +88,16 @@ defmodule RustySocket.Session do
     end
     Process.send_after(self(), :poll, 50)
     {:noreply, state}
+  end
+
+  defp build_url(url, opts) do
+    case Keyword.get(opts, :path) do
+      nil -> url
+      path when is_binary(path) ->
+        case URI.parse(url) do
+          %URI{path: _} = uri -> URI.to_string(%{uri | path: path})
+          _ -> url
+        end
+    end
   end
 end
