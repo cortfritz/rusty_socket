@@ -19,3 +19,20 @@ Documentation can be generated with [ExDoc](https://github.com/elixir-lang/ex_do
 and published on [HexDocs](https://hexdocs.pm). Once published, the docs can
 be found at <https://hexdocs.pm/rusty_socket>.
 
+## Local integration test server
+
+For integration tests, run the Socket.IO server:
+
+```
+cd test/support
+npm init -y
+npm i socket.io
+node server.js
+```
+
+Then run tests:
+
+```
+RSI_TEST_URL=http://localhost:4200 mix test --include integration
+```
+
