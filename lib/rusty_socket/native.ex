@@ -4,7 +4,7 @@ defmodule RustySocket.Native do
 
   # NIFs: implemented in Rust
   def new_client(_owner), do: :erlang.nif_error(:nif_not_loaded)
-  def connect(_client_ref, _url, _opts_bin), do: :erlang.nif_error(:nif_not_loaded)
+  def connect(_client_ref, _url, _websocket_only), do: :erlang.nif_error(:nif_not_loaded)
   def emit(_client_ref, _event, _payload_bin), do: :erlang.nif_error(:nif_not_loaded)
   def disconnect(_client_ref), do: :erlang.nif_error(:nif_not_loaded)
   def poll(_client_ref), do: :erlang.nif_error(:nif_not_loaded)

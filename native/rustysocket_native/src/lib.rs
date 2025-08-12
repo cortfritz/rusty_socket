@@ -1,4 +1,4 @@
-use rust_socketio::{client::Client, ClientBuilder, Event, Payload};
+use rust_socketio::{client::Client, ClientBuilder, Event, Payload, TransportType};
 use rustler::{types::binary::OwnedBinary, Atom, Encoder, Env, NifResult, ResourceArc, Term};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -36,7 +36,7 @@ fn new_client(_owner: Term) -> NifResult<(Atom, ResourceArc<ClientResource>)> {
 
 #[rustler::nif]
 fn connect(res: ResourceArc<ClientResource>, url: String, _opts_bin: Vec<u8>) -> NifResult<Atom> {
-    let mut builder = ClientBuilder::new(url);
+    let mut builder = ClientBuilder::new(url).transport_type(TransportType::Websocket);
     let res_for_any = res.clone();
     builder = builder.on_any(move |event, payload, _| {
         let event_str: String = event.into();
