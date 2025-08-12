@@ -16,6 +16,19 @@ defmodule RustySocket do
   @spec emit(pid(), String.t(), iodata()) :: :ok | {:error, term()}
   def emit(server, event, payload), do: Session.emit(server, event, payload)
 
+  @spec emit_with_ack(pid(), String.t(), iodata(), non_neg_integer()) :: :ok | {:error, term()}
+  def emit_with_ack(server, event, payload, timeout_ms \\ 2_000),
+    do: Session.emit_with_ack(server, event, payload, timeout_ms)
+
   @spec disconnect(pid()) :: :ok | {:error, term()}
   def disconnect(server), do: Session.disconnect(server)
+
+  @spec connected?(pid()) :: boolean()
+  def connected?(server), do: Session.connected?(server)
+
+  @spec on(pid(), String.t(), (String.t(), binary() -> any())) :: :ok
+  def on(server, event, fun), do: Session.on(server, event, fun)
+
+  @spec off(pid(), String.t(), (String.t(), binary() -> any())) :: :ok
+  def off(server, event, fun), do: Session.off(server, event, fun)
 end

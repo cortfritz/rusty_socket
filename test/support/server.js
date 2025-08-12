@@ -11,6 +11,19 @@ function wire(io, label) {
       console.log(`[RSI-SERVER] ${label}: msg`, payload);
       // Echo message back; client can assert receipt
       socket.emit('msg', payload);
+      // Emit an ack event to simulate ack
+      socket.emit('msg_ack', { ok: true });
+    });
+
+    socket.on('kick', () => {
+      console.log(`[RSI-SERVER] ${label}: kicking client`);
+      // Disconnect this client from server side
+      socket.disconnect(true);
+    });
+
+    socket.on('bin', (payload) => {
+      const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || []);
+      socket.emit('bin', buf);
     });
     socket.on('disconnect', (reason) => {
       console.log(`[RSI-SERVER] ${label}: disconnect ${reason}`);

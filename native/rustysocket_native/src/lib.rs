@@ -1,5 +1,5 @@
 use rust_socketio::{client::Client, ClientBuilder, Event, Payload, TransportType};
-use rustler::{types::binary::OwnedBinary, Atom, Encoder, Env, NifResult, ResourceArc, Term};
+use rustler::{types::binary::{Binary, OwnedBinary}, Atom, Encoder, Env, NifResult, ResourceArc, Term};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
@@ -35,25 +35,15 @@ fn new_client(_owner: Term) -> NifResult<(Atom, ResourceArc<ClientResource>)> {
 }
 
 #[rustler::nif]
-fn connect(res: ResourceArc<ClientResource>, mut url: String, opts_bin: Vec<u8>) -> NifResult<Atom> {
-    // best-effort: decode opts binary as Erlang term with map %{path: <<...>>}
-    if !opts_bin.is_empty() {
-        // very limited - only attempts to parse a plain UTF-8 path from the bytes if present
-        // Future: proper term decoding via rustler or an erlang term format parser
-        if let Ok(s) = std::str::from_utf8(&opts_bin) {
-            if s.contains("/wrp/") && !url.contains("/wrp/") {
-                // crude fallback: concatenate path if looks like a path
-                if let Some(path_start) = s.find("/wrp/") {
-                    let path = &s[path_start..].split(['\0','\n']).next().unwrap_or("");
-                    if let Ok(mut uri) = url::Url::parse(&url) {
-                        uri.set_path(path);
-                        url = uri.to_string();
-                    }
-                }
-            }
-        }
-    }
-    let mut builder = ClientBuilder::new(url).transport_type(TransportType::Websocket);
+fn connect(res: ResourceArc<ClientResource>, url: String, _opts: Term) -> NifResult<Atom> {
+    let mut builder = ClientBuilder::new(url)
+        .transport_type(TransportType::Websocket)
+        .reconnect(true)
+        .reconnect_on_disconnect(true)
+        .reconnect_delay(100, 5_000)
+        .max_reconnect_attempts(100);
+
+    // Note: opts decoding can be added later if needed
 
     // Forward all custom/message events
     let res_for_any = res.clone();
@@ -101,13 +91,43 @@ fn connect(res: ResourceArc<ClientResource>, mut url: String, opts_bin: Vec<u8>)
 }
 
 #[rustler::nif]
-fn emit(res: ResourceArc<ClientResource>, event: String, payload_bin: Vec<u8>) -> NifResult<Atom> {
-    let payload = Payload::from(payload_bin);
+fn emit<'a>(res: ResourceArc<ClientResource>, event: String, payload_bin: Binary<'a>) -> NifResult<Atom> {
+    let payload = Payload::from(payload_bin.as_slice().to_vec());
     let guard = res.client.lock().unwrap();
     if let Some(client) = guard.as_ref() {
         client
             .emit(event, payload)
             .map_err(|e| rustler::Error::Term(Box::new(format!("emit error: {e}"))))?;
+        Ok(atoms::ok())
+    } else {
+        Ok(atoms::not_connected())
+    }
+}
+
+#[rustler::nif]
+fn emit_with_ack<'a>(
+    res: ResourceArc<ClientResource>,
+    event: String,
+    payload_bin: Binary<'a>,
+    timeout_ms: u64,
+) -> NifResult<Atom> {
+    let payload = Payload::from(payload_bin.as_slice().to_vec());
+    let guard = res.client.lock().unwrap();
+    if let Some(client) = guard.as_ref() {
+        let timeout = std::time::Duration::from_millis(timeout_ms);
+        let res_for_ack = res.clone();
+        let ack_event = format!("{}_ack", event);
+        client
+            .emit_with_ack(event, payload, timeout, move |ack_payload, _| {
+                let bytes: Vec<u8> = match ack_payload {
+                    Payload::Binary(b) => b.to_vec(),
+                    Payload::Text(values) => serde_json::to_vec(&values).unwrap_or_default(),
+                    #[allow(deprecated)]
+                    Payload::String(s) => s.into_bytes(),
+                };
+                send_to_owner_or_queue(&res_for_ack, ack_event.clone(), bytes);
+            })
+            .map_err(|e| rustler::Error::Term(Box::new(format!("emit_with_ack error: {e}"))))?;
         Ok(atoms::ok())
     } else {
         Ok(atoms::not_connected())
@@ -144,5 +164,13 @@ fn send_to_owner_or_queue(res: &ResourceArc<ClientResource>, event: String, payl
     // Queue-based delivery (polled by Elixir)
     if let Ok(mut q) = res.queue.lock() {
         q.push_back((event, payload_bytes));
+    }
+}
+
+#[rustler::nif]
+fn connected(res: ResourceArc<ClientResource>) -> bool {
+    match res.client.lock() {
+        Ok(guard) => guard.is_some(),
+        Err(_) => false,
     }
 }
